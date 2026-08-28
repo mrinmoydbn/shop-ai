@@ -1,0 +1,22 @@
+# ShopAI — Python Dependencies
+# Install: pip install -r requirements.txt
+# For development/testing: pip install -r requirements.txt && pip install pytest httpx
+
+# --- Web Framework ---
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic>=2.0.0
+
+# --- AI / LLM ---
+langchain>=0.3.0
+langchain-core>=1.0.0
+langchain-google-genai>=4.2.2
+langgraph>=0.4.0
+
+# --- Frontend ---
+streamlit>=1.57.0
+
+# --- Utilities ---
+python-dotenv>=1.2.2
+requests>=2.32.0
+pillow>=12.2.0
