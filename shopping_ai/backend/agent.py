@@ -87,12 +87,10 @@ def get_rating(product_id: int) -> str:
     return json.dumps(result)
 
 
-@tool
-def checkout(product_id: int, quantity: int = 1) -> str:
-    """
-    Place an order for the given product ID. Saves the order to the database and returns
-    a confirmation message with the order ID, product name, and price.
-    """
+def _place_order(product_id: int, quantity: int, user_id: Optional[int]) -> str:
+    """Create an order row for a product and its authenticated owner."""
+    if quantity < 1 or quantity > 100:
+        return "Error: quantity must be between 1 and 100."
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT name, price FROM products WHERE id = ?", (product_id,))
@@ -106,8 +104,8 @@ def checkout(product_id: int, quantity: int = 1) -> str:
     name, price = row[0], row[1]
     total = price * quantity
     cursor.execute(
-        "INSERT INTO orders (product_id, product_name, price, quantity) VALUES (?, ?, ?, ?)",
-        (product_id, name, price, quantity),
+        "INSERT INTO orders (product_id, product_name, price, quantity, user_id) VALUES (?, ?, ?, ?, ?)",
+        (product_id, name, price, quantity, user_id),
     )
     order_id = cursor.lastrowid
     conn.commit()
@@ -118,6 +116,22 @@ def checkout(product_id: int, quantity: int = 1) -> str:
         f"✅ Order #{order_id} confirmed! '{name}' x{quantity} has been successfully ordered "
         f"for ${total:.2f}. Your order will arrive in 3-5 business days. Thank you for shopping with us!"
     )
+
+
+@tool
+def checkout(product_id: int, quantity: int = 1) -> str:
+    """Place an order. Used only for compatibility with direct tool callers."""
+    return _place_order(product_id, quantity, None)
+
+
+def _account_checkout_tool(user_id: int):
+    """Create a checkout tool whose order owner is fixed by the API identity."""
+    @tool("checkout")
+    def checkout_for_account(product_id: int, quantity: int = 1) -> str:
+        """Place an order for the signed-in user after they confirm the purchase."""
+        return _place_order(product_id, quantity, user_id)
+
+    return checkout_for_account
 
 
 @tool
@@ -237,7 +251,7 @@ GENERAL RULES:
 - You can help with product comparisons, recommendations, and dietary advice."""
 
 
-def create_shopping_agent():
+def create_shopping_agent(user_id: int):
     """Create and return a shopping agent with memory and automatic fallback models."""
     validate_config()
     llm = ChatGoogleGenerativeAI(model=GEMINI_MODEL, api_key=GOOGLE_API_KEY)
@@ -255,7 +269,7 @@ def create_shopping_agent():
     
     agent = create_react_agent(
         model=llm,
-        tools=[search_products, get_rating, checkout, describe_product_image],
+        tools=[search_products, get_rating, _account_checkout_tool(user_id), describe_product_image],
         checkpointer=memory,
         prompt=SYSTEM_PROMPT,
     )
@@ -264,21 +278,19 @@ def create_shopping_agent():
 
 
 # Global agent instance
-_agent = None
-_memory = None
+_agents: dict[int, tuple] = {}
 
 
-def get_agent():
-    """Get or create the global agent instance."""
-    global _agent, _memory
-    if _agent is None:
-        _agent, _memory = create_shopping_agent()
-    return _agent
+def get_agent(user_id: int):
+    """Get or create an agent and private checkpoint store for one account."""
+    if user_id not in _agents:
+        _agents[user_id] = create_shopping_agent(user_id)
+    return _agents[user_id][0]
 
 
-def chat_with_agent(message: str, session_id: str = "default") -> str:
+def chat_with_agent(message: str, session_id: str = "default", user_id: int = 0) -> str:
     """Send a message to the agent and get a response."""
-    agent = get_agent()
+    agent = get_agent(user_id)
     
     config = {"configurable": {"thread_id": session_id}}
     

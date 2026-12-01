@@ -5,7 +5,7 @@ Premium dark-themed interface with product catalog sidebar, order history, and A
 
 import os
 import sys
-import uuid
+import secrets
 import time
 import tempfile
 import html
@@ -16,11 +16,8 @@ sys.path.insert(0, PROJECT_ROOT)
 
 import streamlit as st
 import requests
-from shopping_ai.config import DB_PATH, setup_logging
-from shopping_ai.backend.database import init_db, get_connection
-from shopping_ai.backend.reviews_api import get_product_rating
+from shopping_ai.config import SHOPAI_API_URL, setup_logging
 
-SHOPAI_API_URL = os.getenv("SHOPAI_API_URL", "http://127.0.0.1:8000")
 logger = setup_logging("shopai.frontend")
 
 # ---------------------------------------------------------------------------
@@ -33,11 +30,92 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+def api_headers():
+    token = st.session_state.get("access_token")
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def api_get(path: str, *, params=None, authenticated=True):
+    headers = api_headers() if authenticated else {}
+    response = requests.get(f"{SHOPAI_API_URL.rstrip('/')}{path}", params=params, headers=headers, timeout=15)
+    response.raise_for_status()
+    return response.json()
+
+
+def api_post(path: str, *, payload=None, params=None, authenticated=True):
+    headers = api_headers() if authenticated else {}
+    response = requests.post(
+        f"{SHOPAI_API_URL.rstrip('/')}{path}", json=payload, params=params, headers=headers, timeout=30
+    )
+    response.raise_for_status()
+    return response.json()
+
+
 # ---------------------------------------------------------------------------
-# Initialize DB if needed
+# Account access
 # ---------------------------------------------------------------------------
-if not os.path.exists(DB_PATH):
-    init_db()
+if "access_token" not in st.session_state:
+    st.title("🛍️ ShopAI")
+    st.caption("Sign in or create an account to access your private chats and orders.")
+    sign_in_tab, register_tab = st.tabs(["Sign in", "Create account"])
+
+    with sign_in_tab:
+        with st.form("sign_in_form"):
+            login_email = st.text_input("Email", key="login_email")
+            login_password = st.text_input("Password", type="password", key="login_password")
+            login_submitted = st.form_submit_button("Sign in", use_container_width=True)
+        if login_submitted:
+            try:
+                auth = api_post(
+                    "/api/auth/login", payload={"email": login_email, "password": login_password},
+                    authenticated=False,
+                )
+                st.session_state.access_token = auth["access_token"]
+                st.session_state.user = auth["user"]
+                st.session_state.messages = []
+                st.session_state.session_id = secrets.token_urlsafe(32)
+                st.rerun()
+            except requests.HTTPError as exc:
+                st.error(exc.response.json().get("detail", "Sign in failed"))
+            except requests.RequestException:
+                st.error("Could not reach the ShopAI backend.")
+
+    with register_tab:
+        with st.form("register_form"):
+            register_email = st.text_input("Email", key="register_email")
+            register_password = st.text_input(
+                "Password (at least 12 characters)", type="password", key="register_password"
+            )
+            register_submitted = st.form_submit_button("Create account", use_container_width=True)
+        if register_submitted:
+            try:
+                auth = api_post(
+                    "/api/auth/register", payload={"email": register_email, "password": register_password},
+                    authenticated=False,
+                )
+                st.session_state.access_token = auth["access_token"]
+                st.session_state.user = auth["user"]
+                st.session_state.messages = []
+                st.session_state.session_id = secrets.token_urlsafe(32)
+                st.rerun()
+            except requests.HTTPError as exc:
+                st.error(exc.response.json().get("detail", "Account creation failed"))
+            except requests.RequestException:
+                st.error("Could not reach the ShopAI backend.")
+    st.stop()
+
+try:
+    st.session_state.user = api_get("/api/auth/me")
+except requests.HTTPError as exc:
+    if exc.response.status_code == 401:
+        for key in ("access_token", "user", "messages", "session_id"):
+            st.session_state.pop(key, None)
+        st.rerun()
+    st.error("Could not validate your account with the backend.")
+    st.stop()
+except requests.RequestException:
+    st.error("Could not reach the ShopAI backend.")
+    st.stop()
 
 # ---------------------------------------------------------------------------
 # Premium Custom CSS
@@ -439,7 +517,7 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 if "session_id" not in st.session_state:
-    st.session_state.session_id = str(uuid.uuid4())[:8]
+    st.session_state.session_id = secrets.token_urlsafe(32)
 
 
 # ---------------------------------------------------------------------------
@@ -458,18 +536,19 @@ with st.sidebar:
     """, unsafe_allow_html=True)
     
     st.markdown("---")
+    st.caption(f"Signed in as {st.session_state.user['email']}")
+    if st.button("Sign out", use_container_width=True):
+        for key in ("access_token", "user", "messages", "session_id"):
+            st.session_state.pop(key, None)
+        st.rerun()
     
-    # Stats
+    # User-scoped data and public product catalog
     try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM products")
-        total_products = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(*) FROM orders")
-        total_orders = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(DISTINCT category) FROM products")
-        total_categories = cursor.fetchone()[0]
-        conn.close()
+        categories_data = api_get("/api/categories", authenticated=False)
+        order_data = api_get("/api/orders")
+        total_products = len(api_get("/api/products", authenticated=False))
+        total_orders = len(order_data)
+        total_categories = len(categories_data)
     except Exception:
         total_products = total_orders = total_categories = 0
     
@@ -495,11 +574,7 @@ with st.sidebar:
     
     # Category filter
     try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT DISTINCT category FROM products ORDER BY category")
-        categories = ["All"] + [r[0] for r in cursor.fetchall()]
-        conn.close()
+        categories = ["All"] + [r["name"] for r in categories_data]
     except Exception:
         categories = ["All"]
     
@@ -511,26 +586,16 @@ with st.sidebar:
     with col2:
         max_price = st.number_input("Max $", min_value=0.0, max_value=100.0, value=50.0, step=5.0, label_visibility="collapsed")
     
-    # Fetch filtered products
+    # Fetch filtered products from the API
     try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        sql = "SELECT id, name, category, price, description, is_organic, image_url FROM products WHERE price <= ?"
-        params = [max_price]
-        
+        params = {"max_price": max_price}
         if selected_category != "All":
-            sql += " AND category = ?"
-            params.append(selected_category)
-        
+            params["category"] = selected_category
         if organic_filter == "Organic":
-            sql += " AND is_organic = 1"
+            params["is_organic"] = True
         elif organic_filter == "Non-Organic":
-            sql += " AND is_organic = 0"
-        
-        sql += " ORDER BY name"
-        cursor.execute(sql, params)
-        products = cursor.fetchall()
-        conn.close()
+            params["is_organic"] = False
+        products = api_get("/api/products", params=params, authenticated=False)
     except Exception:
         products = []
     
@@ -538,9 +603,8 @@ with st.sidebar:
     
     for p in products:
         try:
-            rating = get_product_rating(p[0])
-            average_rating = float(rating.get("average_rating", 0.0))
-            review_count = int(rating.get("review_count", 0))
+            average_rating = float(p.get("average_rating", 0.0))
+            review_count = int(p.get("review_count", 0))
             average_rating = max(0.0, min(5.0, average_rating))
             full_stars = int(average_rating)
             empty_stars = 5 - full_stars
@@ -553,10 +617,10 @@ with st.sidebar:
         # -----------------------------------------------------------
         # Safely escape database content
         # -----------------------------------------------------------
-        safe_name = html.escape(str(p[1]))
-        safe_description = html.escape(str(p[4]))
-        safe_category = html.escape(str(p[2]))
-        safe_icon = html.escape(str(p[6])) if p[6] else "🛍️"
+        safe_name = html.escape(str(p["name"]))
+        safe_description = html.escape(str(p["description"]))
+        safe_category = html.escape(str(p["category"]))
+        safe_icon = html.escape(str(p["image_url"])) if p.get("image_url") else "🛍️"
 
         # -----------------------------------------------------------
         # Product card
@@ -573,7 +637,7 @@ with st.sidebar:
                 )
 
             with col_badge:
-                if p[5]:
+                if p["is_organic"]:
                     st.markdown(
                         '<div style="text-align:right; padding-top:2px;">'
                         '<span class="badge-organic">🌿 Organic</span>'
@@ -591,7 +655,7 @@ with st.sidebar:
             col_price, col_rating = st.columns([1, 1])
             with col_price:
                 st.markdown(
-                    f'<div class="product-price">${float(p[3]):.2f}</div>',
+                    f'<div class="product-price">${float(p["price"]):.2f}</div>',
                     unsafe_allow_html=True,
                 )
 
@@ -605,7 +669,7 @@ with st.sidebar:
             st.markdown(
                 f'<div style="margin-top:0.5rem; margin-bottom:0.2rem;">'
                 f'<span class="badge-category">{safe_category}</span>'
-                f'<span style="color:#6868a0; font-size:0.7rem; margin-left:0.3rem;">ID: {p[0]}</span>'
+                f'<span style="color:#6868a0; font-size:0.7rem; margin-left:0.3rem;">ID: {p["id"]}</span>'
                 f'</div>',
                 unsafe_allow_html=True,
             )
@@ -617,25 +681,21 @@ with st.sidebar:
     st.markdown('<div class="section-header">📋 Recent Orders</div>', unsafe_allow_html=True)
     
     try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, product_name, price, quantity, ordered_at FROM orders ORDER BY ordered_at DESC LIMIT 10")
-        orders = cursor.fetchall()
-        conn.close()
+        orders = api_get("/api/orders")[:10]
     except Exception:
         orders = []
     
     if orders:
         for o in orders:
-            total = o[2] * o[3]
+            total = o["price"] * o["quantity"]
             st.markdown(f"""
             <div class="order-card">
                 <div style="display: flex; justify-content: space-between;">
-                    <span class="order-id">Order #{o[0]}</span>
+                    <span class="order-id">Order #{o['id']}</span>
                     <span style="color: #10b981; font-weight: 600;">${total:.2f}</span>
                 </div>
-                <div class="order-product">{o[1]} x{o[3]}</div>
-                <div class="order-details">{o[4] or 'Just now'}</div>
+                <div class="order-product">{html.escape(str(o['product_name']))} x{o['quantity']}</div>
+                <div class="order-details">{o['ordered_at'] or 'Just now'}</div>
             </div>
             """, unsafe_allow_html=True)
     else:
@@ -681,7 +741,7 @@ def call_chat_api(message: str, session_id: str) -> str:
     }
     
     try:
-        response = requests.post(url, json=payload, timeout=60)
+        response = requests.post(url, json=payload, headers=api_headers(), timeout=60)
     except requests.exceptions.ConnectionError:
         logger.error("Connection failed to backend at %s", url)
         raise ConnectionError(
@@ -735,11 +795,15 @@ with st.sidebar:
     if st.button("🔄 New Conversation", use_container_width=True):
         old_session_id = st.session_state.get("session_id", "default")
         st.session_state.messages = []
-        st.session_state.session_id = str(uuid.uuid4())[:8]
         try:
-            requests.post(f"{SHOPAI_API_URL.rstrip('/')}/api/chat/reset", params={"session_id": old_session_id}, timeout=3)
+            response = requests.post(
+                f"{SHOPAI_API_URL.rstrip('/')}/api/chat/reset",
+                params={"session_id": old_session_id}, headers=api_headers(), timeout=5,
+            )
+            response.raise_for_status()
+            st.session_state.session_id = response.json()["session_id"]
         except Exception:
-            pass
+            st.session_state.session_id = secrets.token_urlsafe(32)
         st.rerun()
 
 # Hero Header

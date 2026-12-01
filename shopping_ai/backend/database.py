@@ -58,6 +58,32 @@ def create_tables():
         )
     """)
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )
+    """)
+
+    # Additive migration for existing databases. Existing orders keep a NULL
+    # owner and are intentionally excluded from every user's order history.
+    cursor.execute("PRAGMA table_info(orders)")
+    order_columns = {row[1] for row in cursor.fetchall()}
+    if "user_id" not in order_columns:
+        cursor.execute("ALTER TABLE orders ADD COLUMN user_id INTEGER REFERENCES users(id)")
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS chat_sessions (
+            session_id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            revoked_at TEXT
+        )
+    """)
+
     conn.commit()
     conn.close()
     logger.info("Database tables created successfully.")

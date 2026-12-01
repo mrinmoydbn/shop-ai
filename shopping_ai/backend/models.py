@@ -2,7 +2,7 @@
 Pydantic models for API request/response validation.
 """
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 
 
@@ -41,9 +41,24 @@ class Order(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str
-    session_id: Optional[str] = "default"
+    session_id: Optional[str] = None
 
 
 class ChatResponse(BaseModel):
     response: str
     session_id: str
+
+
+class Credentials(BaseModel):
+    email: str
+    password: str = Field(min_length=1, max_length=256)
+
+
+class RegistrationRequest(Credentials):
+    password: str = Field(min_length=12, max_length=256)
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: dict

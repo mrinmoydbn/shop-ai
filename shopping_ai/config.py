@@ -26,6 +26,7 @@ DB_PATH = str(SHOPPING_AI_ROOT / "store.db")
 # API Keys
 # ---------------------------------------------------------------------------
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "")
+AUTH_SECRET = os.getenv("AUTH_SECRET", "")
 
 # ---------------------------------------------------------------------------
 # Application Settings
