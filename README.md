@@ -463,7 +463,7 @@ These notebooks are **not part of the production application**. See [experiments
 
 ## 👤 Author
 
-**Arnab** — [GitHub](https://github.com/YOUR_USERNAME)
+**Mrinmoy Debnath** — [GitHub](https://github.com/YOUR_USERNAME)
 
 Built with ❤️ using Google Gemini, LangGraph, LangChain, FastAPI & Streamlit.
 
