@@ -9,14 +9,26 @@ import secrets
 import time
 import tempfile
 import html
+import threading
+from pathlib import Path
+from urllib.parse import urlsplit
 
 # Add project root to path so shopping_ai package is importable
-PROJECT_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-sys.path.insert(0, PROJECT_ROOT)
+PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 import streamlit as st
 import requests
-from shopping_ai.config import SHOPAI_API_URL, setup_logging
+
+# Streamlit exports top-level secrets to the process when it loads them.
+try:
+    len(st.secrets)
+except FileNotFoundError:
+    pass
+
+from shopping_ai.config import API_PORT, DB_PATH, GOOGLE_API_KEY, SHOPAI_API_URL, setup_logging
+from shopping_ai.frontend.demo import show_demo_queries, show_guest_chat
 
 logger = setup_logging("shopai.frontend")
 
@@ -30,6 +42,53 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+def is_local_api(api_url: str) -> bool:
+    url = urlsplit(api_url)
+    return (
+        url.scheme == "http"
+        and url.netloc in {f"127.0.0.1:{API_PORT}", f"localhost:{API_PORT}"}
+        and not (url.path.rstrip("/") or url.query or url.fragment)
+    )
+
+
+def backend_is_healthy(api_url: str) -> bool:
+    try:
+        response = requests.get(f"{api_url}/health", timeout=1.0, allow_redirects=False)
+        if response.status_code == 404:
+            # Support existing separately deployed ShopAI backends.
+            response = requests.get(f"{api_url}/api/health", timeout=1.0, allow_redirects=False)
+        return response.status_code == 200 and response.json().get("status") == "healthy"
+    except (requests.RequestException, ValueError, AttributeError):
+        return False
+
+
+@st.cache_resource(show_spinner="Starting Shopping Assistant backend...")
+def _ensure_embedded_backend(api_url: str) -> bool:
+    api_url = api_url.rstrip("/")
+    if backend_is_healthy(api_url):
+        return True
+    if not is_local_api(api_url):
+        raise RuntimeError("Could not reach the configured ShopAI backend.")
+
+    import uvicorn
+
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    config = uvicorn.Config(
+        "shopping_ai.backend.server:app",
+        host="127.0.0.1", port=API_PORT, log_level="warning", log_config=None,
+    )
+    server = uvicorn.Server(config)
+    server.install_signal_handlers = lambda: None
+    worker = threading.Thread(target=server.run, name="shopai-backend", daemon=True)
+    worker.start()
+    deadline = time.monotonic() + 30
+    while worker.is_alive() and time.monotonic() < deadline:
+        if backend_is_healthy(api_url):
+            return True
+        time.sleep(0.25)
+    raise RuntimeError("The ShopAI backend could not start. Check the application logs.")
+
+
 def api_headers():
     token = st.session_state.get("access_token")
     return {"Authorization": f"Bearer {token}"} if token else {}
@@ -37,7 +96,7 @@ def api_headers():
 
 def api_get(path: str, *, params=None, authenticated=True):
     headers = api_headers() if authenticated else {}
-    response = requests.get(f"{SHOPAI_API_URL.rstrip('/')}{path}", params=params, headers=headers, timeout=15)
+    response = requests.get(f"{SHOPAI_API_URL.rstrip('/')}{path}", params=params, headers=headers, timeout=30)
     response.raise_for_status()
     return response.json()
 
@@ -54,8 +113,19 @@ def api_post(path: str, *, payload=None, params=None, authenticated=True):
 # ---------------------------------------------------------------------------
 # Account access
 # ---------------------------------------------------------------------------
+try:
+    _ensure_embedded_backend(SHOPAI_API_URL)
+except RuntimeError as exc:
+    st.error(str(exc))
+    st.stop()
+
+offer_guest_chat = not GOOGLE_API_KEY and is_local_api(SHOPAI_API_URL)
+
 if "access_token" not in st.session_state:
     st.title("🛍️ ShopAI")
+    show_demo_queries(api_get)
+    if offer_guest_chat:
+        show_guest_chat(SHOPAI_API_URL)
     st.caption("Sign in or create an account to access your private chats and orders.")
     sign_in_tab, register_tab = st.tabs(["Sign in", "Create account"])
 
@@ -814,29 +884,9 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-# Suggestion Chips (only show when no messages)
-if not st.session_state.messages:
-    st.markdown("""
-    <div style="text-align: center; padding: 1rem 0; color: #9898b0; font-size: 0.88rem;">
-        ✨ Try asking me something like:
-    </div>
-    """, unsafe_allow_html=True)
-    
-    suggestions = [
-        "🍯 Show me organic honey under $20",
-        "☕ What coffee do you recommend?",
-        "🥜 Find highly-rated nuts and seeds",
-        "🌿 List all organic products",
-        "🥛 Compare dairy alternatives",
-        "🌾 What grains do you have?",
-    ]
-    
-    cols = st.columns(3)
-    for i, suggestion in enumerate(suggestions):
-        with cols[i % 3]:
-            if st.button(suggestion, key=f"suggestion_{i}", use_container_width=True):
-                st.session_state._pending_prompt = suggestion
-                st.rerun()
+show_demo_queries(api_get)
+if offer_guest_chat:
+    show_guest_chat(SHOPAI_API_URL)
 
 # Display Chat History
 for message in st.session_state.messages:
@@ -876,15 +926,7 @@ if hasattr(st.session_state, '_pending_image_search') and st.session_state._pend
             st.session_state.messages.append({"role": "assistant", "content": error_msg})
             logger.error("Image search error: %s", str(e))
 
-# Chat Input & Pending Suggestion Handler
-input_prompt = st.chat_input("Ask me anything about our products...")
-active_prompt = None
-
-if input_prompt:
-    active_prompt = input_prompt
-elif hasattr(st.session_state, '_pending_prompt') and st.session_state._pending_prompt:
-    active_prompt = st.session_state._pending_prompt
-    st.session_state._pending_prompt = None
+active_prompt = st.chat_input("Ask me anything about our products...")
 
 if active_prompt:
     # Add user message

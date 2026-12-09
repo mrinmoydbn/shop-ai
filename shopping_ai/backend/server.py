@@ -7,14 +7,14 @@ import os
 import secrets
 import sqlite3
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Optional
 
 from shopping_ai.config import DB_PATH, API_HOST, API_PORT, setup_logging
 from shopping_ai.backend.database import create_tables, get_connection, init_db, seed_data
 from shopping_ai.backend.models import (
-    AuthResponse, ChatRequest, ChatResponse, Credentials, RegistrationRequest,
+    AuthResponse, ChatRequest, ChatResponse, Credentials, GuestChatRequest, RegistrationRequest,
 )
 from shopping_ai.backend.auth import (
     create_access_token, get_current_user, hash_password, normalize_email,
@@ -23,7 +23,6 @@ from shopping_ai.backend.auth import (
 from shopping_ai.backend.reviews_api import (
     get_product_rating, get_ratings_for_products, get_product_reviews,
 )
-from shopping_ai.backend.agent import chat_with_agent
 
 logger = setup_logging("shopai.api")
 
@@ -275,6 +274,8 @@ def _start_or_check_session(session_id: str, user_id: int) -> None:
 @app.post("/api/chat", response_model=ChatResponse, summary="Chat with AI agent")
 def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
     """Send a message using a session owned by the signed-in account."""
+    from shopping_ai.backend.agent import chat_with_agent
+
     session_id = request.session_id or secrets.token_urlsafe(32)
     if len(session_id) > 128:
         raise HTTPException(status_code=422, detail="Invalid session ID")
@@ -295,6 +296,22 @@ def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
                 detail="Gemini API rate limit reached (free tier quota exceeded). Please wait a moment and try again.",
             )
         raise HTTPException(status_code=500, detail=f"Agent error: {err_msg[:200]}")
+
+
+@app.post("/api/chat/guest", summary="Browse with a request-scoped Gemini key")
+def guest_chat(request: GuestChatRequest, x_gemini_key: str = Header()):
+    """Allow catalog-only live chat with a visitor's own credential."""
+    if not x_gemini_key.strip() or len(x_gemini_key) > 256:
+        raise HTTPException(status_code=400, detail="Enter a valid Gemini API key.")
+    from shopping_ai.backend.agent import chat_with_guest_agent
+
+    try:
+        return {"response": chat_with_guest_agent(request.messages, x_gemini_key)}
+    except Exception:
+        # Provider errors can contain credential-bearing request details.
+        raise HTTPException(
+            status_code=502, detail="Gemini could not respond. Check your key and quota, then try again."
+        ) from None
 
 
 @app.post("/api/chat/reset", summary="Start a new private chat session")
@@ -324,6 +341,7 @@ def reset_chat(session_id: str, user: dict = Depends(get_current_user)):
 # Health Check
 # ---------------------------------------------------------------------------
 
+@app.get("/health", include_in_schema=False)
 @app.get("/api/health", summary="Health check")
 def health():
     """Check if the API and database are healthy."""

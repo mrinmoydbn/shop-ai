@@ -4,7 +4,7 @@ Uses SQLite for simplicity. Creates products, reviews, and orders tables.
 """
 
 import sqlite3
-import os
+from pathlib import Path
 
 from shopping_ai.config import DB_PATH, setup_logging
 
@@ -20,6 +20,7 @@ def get_connection() -> sqlite3.Connection:
 
 def create_tables():
     """Create all tables if they don't already exist."""
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     conn = get_connection()
     cursor = conn.cursor()
 

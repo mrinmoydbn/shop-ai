@@ -3,7 +3,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
   <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/Streamlit-1.57+-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white" alt="Streamlit">
+  <img src="https://img.shields.io/badge/Streamlit-1.56.0-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white" alt="Streamlit">
   <img src="https://img.shields.io/badge/LangChain-0.3+-1C3C3C?style=for-the-badge&logo=langchain&logoColor=white" alt="LangChain">
   <img src="https://img.shields.io/badge/LangGraph-0.4+-FF6F00?style=for-the-badge" alt="LangGraph">
   <img src="https://img.shields.io/badge/Gemini_3.7_Flash-4285F4?style=for-the-badge&logo=google&logoColor=white" alt="Gemini">
@@ -262,7 +262,7 @@ pip install pytest httpx
 
 ## 🔑 Environment Variables
 
-Copy the example environment file and add your API key:
+For signed-in chat and visual search, copy the example environment file and add your API key:
 
 ```bash
 cp .env.example .env
@@ -280,10 +280,12 @@ Generate `AUTH_SECRET` with `python -c "import secrets; print(secrets.token_urls
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `GOOGLE_API_KEY` | ✅ Yes | Google AI API key for Gemini |
-| `AUTH_SECRET` | ✅ Yes | Random secret used to sign 12-hour access tokens |
+| `GOOGLE_API_KEY` | For signed-in AI chat and vision | Google AI API key for Gemini |
+| `AUTH_SECRET` | For sign-in and account creation | Random secret used to sign 12-hour access tokens |
 | `GEMINI_MODEL` | No | LLM model name (default: `gemini-3.5-flash`) |
 | `API_PORT` | No | FastAPI port (default: `8000`) |
+| `SHOPAI_API_URL` | No | Backend URL (default: `http://127.0.0.1:8000`, using `API_PORT`) |
+| `SHOPAI_DB_PATH` | No | SQLite path (default: `shopping_ai/store.db`) |
 | `LOG_LEVEL` | No | Logging level (default: `INFO`) |
 
 ---
@@ -332,7 +334,15 @@ The Streamlit UI opens at `http://localhost:8501` with:
 - Image upload for visual search
 - Order history
 
-> **Note:** The Streamlit frontend communicates with the FastAPI server for accounts, catalog data, orders, and chat. Start both processes to use the full application.
+Streamlit reuses a running ShopAI API at the configured URL. With the default loopback URL, it starts the API and seeds a fresh SQLite catalog automatically. To use a separately hosted API, set `SHOPAI_API_URL` to its URL.
+
+### Streamlit Community Cloud
+
+1. Select your GitHub repository and branch `main`.
+2. Set **Main file path** to `shopping_ai/frontend/app.py`.
+3. Select Python **3.12** in **Advanced settings** and deploy.
+
+The public demo works with empty app secrets. It offers a ranked search, a product comparison, and alternatives for an out-of-budget request. Visitors can enter their own Gemini key for read-only chat. Each submission clears the password field, and ShopAI uses the key only for that request.
 
 ---
 
@@ -350,9 +360,10 @@ The Streamlit UI opens at `http://localhost:8501` with:
 | `GET` | `/api/products/{id}/reviews` | Product reviews |
 | `GET` | `/api/categories` | Product categories with counts |
 | `POST` | `/api/chat` | Send message to AI agent (body: `{"message": "...", "session_id": "..."}`) |
+| `POST` | `/api/chat/guest` | Catalog-only chat with a request-scoped `X-Gemini-Key` header and a `messages` list |
 | `POST` | `/api/chat/reset?session_id=...` | Revoke the current chat session and start a new one |
 | `GET` | `/api/orders` | Authenticated user's order history |
-Except for registration, login, health, and public product, review, and category endpoints, account endpoints require an `Authorization: Bearer <access_token>` header. Chat sessions are owned by the account that first uses them; order creation through the agent is attributed to the authenticated account. Existing orders created before this update have no owner and are not shown in any user's history.
+Private chat and order endpoints require an `Authorization: Bearer <access_token>` header. The account that first uses a chat session owns the session, and the agent places orders under that authenticated account. Orders from before account ownership was introduced remain outside private order histories.
 
 Full interactive documentation available at `/docs` when the backend is running.
 

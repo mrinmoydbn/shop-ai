@@ -4,7 +4,6 @@ Uses Google Gemini for chat and vision capabilities.
 Tools: search_products, get_rating, checkout, describe_product_image
 """
 
-import base64
 import json
 import os
 from typing import Optional
@@ -20,6 +19,7 @@ from shopping_ai.config import (
     validate_config, setup_logging,
 )
 from shopping_ai.backend.database import get_connection
+from shopping_ai.backend.models import GuestChatMessage
 from shopping_ai.backend.reviews_api import get_product_rating
 
 logger = setup_logging("shopai.agent")
@@ -281,6 +281,34 @@ def create_shopping_agent(user_id: int):
 _agents: dict[int, tuple] = {}
 
 
+def chat_with_guest_agent(messages: list[GuestChatMessage], api_key: str) -> str:
+    """Run a read-only conversation without caching the visitor's client or key."""
+    agent = create_react_agent(
+        model=ChatGoogleGenerativeAI(model=GEMINI_MODEL, api_key=api_key, max_retries=0),
+        tools=[search_products, get_rating],
+        prompt=(
+            "You are ShopAI's catalog shopping assistant. Use the catalog tools for product "
+            "information, apply the user's constraints, and use actual prices and ratings. "
+            "If no products match, suggest catalog alternatives and explain which constraint "
+            "would need to change. This guest chat supports browsing and comparisons only."
+        ),
+    )
+    result = agent.invoke({"messages": [message.model_dump() for message in messages]})
+    return _response_text(result)
+
+
+def _response_text(result: dict) -> str:
+    for message in reversed(result["messages"]):
+        if getattr(message, "type", None) == "ai" and message.content:
+            if isinstance(message.content, list):
+                text = "\n".join(
+                    part["text"] for part in message.content if isinstance(part, dict) and "text" in part
+                )
+                return text or str(message.content)
+            return str(message.content)
+    return "I couldn't process your request. Could you try again?"
+
+
 def get_agent(user_id: int):
     """Get or create an agent and private checkpoint store for one account."""
     if user_id not in _agents:
@@ -300,15 +328,7 @@ def chat_with_agent(message: str, session_id: str = "default", user_id: int = 0)
             config=config,
         )
         
-        # Extract the last AI message
-        ai_messages = [m for m in result["messages"] if hasattr(m, 'type') and m.type == "ai" and m.content]
-        if ai_messages:
-            content = ai_messages[-1].content
-            if isinstance(content, list):
-                text_parts = [p["text"] for p in content if isinstance(p, dict) and "text" in p]
-                return "\n".join(text_parts) if text_parts else str(content)
-            return str(content)
-        return "I'm sorry, I couldn't process your request. Could you try again?"
+        return _response_text(result)
     
     except Exception as e:
         logger.error("Agent error (session=%s): %s", session_id, str(e))

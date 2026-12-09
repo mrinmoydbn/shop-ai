@@ -20,7 +20,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 load_dotenv(SHOPPING_AI_ROOT / ".env")
 
 # Database path — stored alongside shopping_ai/ package
-DB_PATH = str(SHOPPING_AI_ROOT / "store.db")
+DB_PATH = os.getenv("SHOPAI_DB_PATH", str(SHOPPING_AI_ROOT / "store.db"))
 
 # ---------------------------------------------------------------------------
 # API Keys

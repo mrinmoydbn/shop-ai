@@ -3,7 +3,7 @@ Pydantic models for API request/response validation.
 """
 
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Literal, Optional
 
 
 class Product(BaseModel):
@@ -47,6 +47,15 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
     session_id: str
+
+
+class GuestChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class GuestChatRequest(BaseModel):
+    messages: list[GuestChatMessage] = Field(min_length=1, max_length=9)
 
 
 class Credentials(BaseModel):

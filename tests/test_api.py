@@ -136,8 +136,18 @@ class TestCategoryEndpoints:
 class TestOrderEndpoints:
     """Test order endpoints."""
 
-    def test_list_orders_initially_empty(self, test_client):
-        response = test_client.get("/api/orders")
+    def test_list_orders_initially_empty(self, test_client, monkeypatch):
+        from shopping_ai.backend import auth
+
+        monkeypatch.setattr(auth, "AUTH_SECRET", "test-secret-for-isolated-order-tests")
+        assert test_client.get("/api/orders").status_code == 401
+        registration = test_client.post(
+            "/api/auth/register",
+            json={"email": "orders@example.com", "password": "order-test-password"},
+        )
+        assert registration.status_code == 200
+        token = registration.json()["access_token"]
+        response = test_client.get("/api/orders", headers={"Authorization": f"Bearer {token}"})
         assert response.status_code == 200
         orders = response.json()
         assert isinstance(orders, list)
