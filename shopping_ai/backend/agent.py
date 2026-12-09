@@ -257,7 +257,7 @@ def create_shopping_agent(user_id: int):
     llm = ChatGoogleGenerativeAI(model=GEMINI_MODEL, api_key=GOOGLE_API_KEY)
     
     # Configure fallback models to automatically handle rate limits/quota exhaustion
-    fallback_candidates = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview"]
+    fallback_candidates = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview"]
     fallbacks = [
         ChatGoogleGenerativeAI(model=m, api_key=GOOGLE_API_KEY)
         for m in fallback_candidates if m != GEMINI_MODEL

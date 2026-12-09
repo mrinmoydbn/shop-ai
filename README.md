@@ -6,12 +6,12 @@
   <img src="https://img.shields.io/badge/Streamlit-1.56.0-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white" alt="Streamlit">
   <img src="https://img.shields.io/badge/LangChain-0.3+-1C3C3C?style=for-the-badge&logo=langchain&logoColor=white" alt="LangChain">
   <img src="https://img.shields.io/badge/LangGraph-0.4+-FF6F00?style=for-the-badge" alt="LangGraph">
-  <img src="https://img.shields.io/badge/Gemini_3.7_Flash-4285F4?style=for-the-badge&logo=google&logoColor=white" alt="Gemini">
+  <img src="https://img.shields.io/badge/Gemini_3.6_Flash-4285F4?style=for-the-badge&logo=google&logoColor=white" alt="Gemini 3.6 Flash">
   <img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite">
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License">
 </p>
 
-An intelligent, full-stack shopping assistant powered by **Google Gemini 3.7 Flash**, **LangGraph ReAct Agent**, and **Streamlit**. Users can search products, compare ratings, get recommendations, upload product images for visual search, and place orders — all through natural conversation.
+An intelligent, full-stack shopping assistant powered by **Google Gemini 3.6 Flash**, **LangGraph ReAct Agent**, and **Streamlit**. Users can search products, compare ratings, get recommendations, upload product images for visual search, and place orders — all through natural conversation.
 
 ---
 
@@ -67,7 +67,7 @@ ShopAI demonstrates the difference: the agent autonomously decides _which tools 
 
 | Feature | Description |
 |---------|-------------|
-| 🤖 **AI-Powered Chat** | Natural language shopping with Google Gemini 3.7 Flash |
+| 🤖 **AI-Powered Chat** | Natural language shopping with Google Gemini 3.6 Flash |
 | 🔍 **Product Search** | Keyword search with filters (price, organic, category) |
 | ⭐ **Smart Ratings** | Automatic rating lookup and comparison across products |
 | 📷 **Image Search** | Upload a product photo → Gemini Vision → find similar items |
@@ -100,7 +100,7 @@ ShopAI demonstrates the difference: the agent autonomously decides _which tools 
                    ┌─────────────────────────────────┐
                    │       LangGraph / ReAct          │
                    │                                  │
-                   │       Gemini 3.7 Flash           │
+                   │       Gemini 3.6 Flash           │
                    │       MemorySaver                │
                    └──────────────┬───────────────────┘
                                   │
@@ -167,7 +167,7 @@ The agent maintains conversation history via `MemorySaver`, enabling multi-turn 
 
 | Layer | Technology | Purpose |
 |-------|-----------|---------|
-| **LLM** | Google Gemini 3.7 Flash | Chat reasoning + Vision analysis |
+| **LLM** | Google Gemini 3.6 Flash | Chat reasoning + Vision analysis |
 | **Agent Framework** | LangGraph + LangChain | ReAct agent with tool calling |
 | **Memory** | MemorySaver (LangGraph) | Session-based conversation state |
 | **Backend API** | FastAPI + Uvicorn | REST API with auto-generated docs |
@@ -239,7 +239,7 @@ ShopAI/
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/YOUR_USERNAME/ShopAI.git
+git clone https://github.com/mrinmoydbn/ShopAI.git
 cd ShopAI
 
 # 2. Create a virtual environment
@@ -272,7 +272,7 @@ Edit `.env`:
 
 ```
 GOOGLE_API_KEY=your_actual_google_api_key_here
-GEMINI_MODEL=gemini-3.5-flash
+GEMINI_MODEL=gemini-3.6-flash
 AUTH_SECRET=your_random_secret_at_least_32_characters
 ```
 
@@ -282,7 +282,7 @@ Generate `AUTH_SECRET` with `python -c "import secrets; print(secrets.token_urls
 |----------|----------|-------------|
 | `GOOGLE_API_KEY` | For signed-in AI chat and vision | Google AI API key for Gemini |
 | `AUTH_SECRET` | For sign-in and account creation | Random secret used to sign 12-hour access tokens |
-| `GEMINI_MODEL` | No | LLM model name (default: `gemini-3.5-flash`) |
+| `GEMINI_MODEL` | No | LLM model name (default: `gemini-3.6-flash`) |
 | `API_PORT` | No | FastAPI port (default: `8000`) |
 | `SHOPAI_API_URL` | No | Backend URL (default: `http://127.0.0.1:8000`, using `API_PORT`) |
 | `SHOPAI_DB_PATH` | No | SQLite path (default: `shopping_ai/store.db`) |
@@ -343,6 +343,8 @@ Streamlit reuses a running ShopAI API at the configured URL. With the default lo
 3. Select Python **3.12** in **Advanced settings** and deploy.
 
 The public demo works with empty app secrets. It offers a ranked search, a product comparison, and alternatives for an out-of-budget request. Visitors can enter their own Gemini key for read-only chat. Each submission clears the password field, and ShopAI uses the key only for that request.
+
+The PNGs in `docs/sample_images/` are original synthetic illustrations created with Pillow for trying image search.
 
 ---
 

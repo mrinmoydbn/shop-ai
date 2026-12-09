@@ -37,7 +37,7 @@ SHOPAI_API_URL = os.getenv("SHOPAI_API_URL", os.getenv("API_BASE_URL", f"http://
 API_BASE_URL = SHOPAI_API_URL
 
 # Gemini model configuration
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
 # Image upload limits
 MAX_IMAGE_SIZE_MB = 10
